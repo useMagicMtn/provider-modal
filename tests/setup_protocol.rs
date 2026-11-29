@@ -237,3 +237,76 @@ esac
         "configure\nterminate\ninfer\ndeployment\ndeployment\nmanaged-infer\ndelete\nverify\n"
     );
 }
+
+#[test]
+fn diagnostics_cross_the_executable_boundary_and_legacy_frames_remain_compatible() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("modal-failure-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let adapter = root.join("adapter");
+    std::fs::write(&adapter,r#"#!/bin/sh
+/bin/cat >/dev/null
+printf '%s\n' '{"failure":{"error":{"code":"upstream_unavailable","retryable":false,"message":"Capacity exhausted"},"diagnostics":{"reason":"rate_limited","upstream_status":429,"retry_after_ms":15000,"action":"Reduce concurrency","context":{}}}}'
+"#).unwrap();
+    std::fs::set_permissions(&adapter, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let executable = std::env::var_os("MAGICMTN_TEST_PROVIDER")
+        .or_else(|| {
+            option_env!("CARGO_BIN_EXE_magicmtn-provider-modal").map(std::ffi::OsString::from)
+        })
+        .unwrap();
+    fn exchange(child: &mut std::process::Child, frame: Value) -> Value {
+        let input = child.stdin.as_mut().unwrap();
+        writeln!(input, "{frame}").unwrap();
+        input.flush().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.as_mut().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+    for protocol in [2, 4] {
+        let mut child = Command::new(&executable)
+            .env_clear()
+            .env("MAGICMTN_MODAL_PYTHON", &adapter)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let startup = exchange(
+            &mut child,
+            json!({"id":1,"protocol_version":protocol,"provider":"modal","credential":{"MODAL_TOKEN_ID":"fixture","MODAL_TOKEN_SECRET":"fixture"},"verify_account":false}),
+        );
+        assert_eq!(startup["protocol_version"], protocol);
+        let response = exchange(
+            &mut child,
+            json!({"id":2,"protocol_version":protocol,"provider":"modal","operation":{"name":"sandbox_terminate","arguments":{"sandbox":{"provider_id":"sb-Fixture","status":null,"create_time_ms":null,"metadata":null}}}}),
+        );
+        if protocol == 4 {
+            assert_eq!(
+                response["outcome"]["failure"]["diagnostics"]["upstream_status"],
+                429
+            );
+            assert_eq!(
+                response["outcome"]["failure"]["diagnostics"]["retry_after_ms"],
+                15000
+            );
+            assert_eq!(
+                response["outcome"]["failure"]["diagnostics"]["context"]["operation"],
+                "terminate"
+            );
+        } else {
+            assert_eq!(
+                response["outcome"]["error"]["message"],
+                "Capacity exhausted"
+            );
+            assert!(!response.to_string().contains("diagnostics"));
+        }
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

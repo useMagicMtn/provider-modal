@@ -1,6 +1,6 @@
 module(
     name = "magicmtn_provider_modal",
-    version = "0.4.0",
+    version = "0.5.0",
 )
 
 bazel_dep(name = "magicmtn", version = "0.1.0")
@@ -9,7 +9,7 @@ bazel_dep(name = "rules_python", version = "2.4.6")
 
 git_override(
     module_name = "magicmtn",
-    commit = "cc0785619db8326c33b91d2aecf4f92994b7a5ab",
+    commit = "0851633e83fe0f5e1b2b7e7ca3e0095e045918b9",
     remote = "https://github.com/useMagicMtn/magicmtn.git",
 )
 

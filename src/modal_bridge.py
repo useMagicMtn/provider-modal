@@ -15,6 +15,7 @@ import shlex
 import sys
 import time
 import urllib.request
+import urllib.error
 from urllib.parse import urlsplit
 
 import modal
@@ -546,6 +547,65 @@ async def dispatch(request, client=None):
     raise ValueError('unsupported operation')
 
 
+def failure(error, operation):
+    """Classify at the provider boundary; never forward SDK exception text."""
+    status = None
+    retry_after = None
+    code = 'upstream_unavailable'
+    message = 'Modal operation failed; remote outcome may be unknown'
+    reason = 'operation_failed'
+    action = 'Inspect the Modal resource and provider health before retrying; do not replay uncertain mutations.'
+    if isinstance(error, ConfigurationError):
+        code, reason = 'invalid_request', 'configuration_invalid'
+        message = str(error)  # This class contains only provider-authored static guidance.
+        action = 'Correct the provider configuration or request using this diagnostic before retrying.'
+    elif isinstance(error, (AuthError, PermissionDeniedError)):
+        reason = 'access_rejected'
+        message = 'Modal rejected the configured credentials or account permissions'
+        action = 'Check the connection token, account permissions, and app identity.'
+    elif isinstance(error, NotFoundError):
+        reason = 'resource_not_found'
+        message = 'The requested Modal resource was not found'
+        action = 'Verify the app, sandbox, or endpoint still exists and belongs to this connection.'
+    elif isinstance(error, (TimeoutError, ExecTimeoutError)):
+        reason = 'operation_timeout'
+        message = 'Modal operation timed out; remote execution may still be active'
+        action = 'Inspect resource status and execution outcome before retrying.'
+    elif isinstance(error, urllib.error.HTTPError):
+        status = error.code
+        if status == 429:
+            reason = 'rate_limited'
+            message = 'Modal inference capacity or request limit exceeded'
+            action = 'Wait for the supplied retry delay, reduce concurrency, and inspect endpoint capacity and account quotas.'
+        elif status in (401, 403):
+            reason = 'access_rejected'
+            message = 'Modal inference rejected the Proxy Token credentials'
+            action = 'Verify the endpoint Proxy Token and its permissions.'
+        else:
+            reason = 'http_rejected'
+            message = 'Modal inference endpoint rejected the request'
+            action = 'Check the upstream status, endpoint health, and request compatibility before retrying.'
+        delay = (error.headers.get('Retry-After', '') if error.headers else '')
+        if delay.isascii() and delay.isdigit() and len(delay) <= 6 and int(delay) <= 604800:
+            retry_after = int(delay) * 1000
+    elif isinstance(error, urllib.error.URLError):
+        reason = 'transport_failed'
+        message = 'Modal inference transport failed; upstream outcome is unknown'
+        action = 'Check endpoint connectivity and request completion before retrying.'
+    elif isinstance(error, InvalidError):
+        code, reason = 'invalid_request', 'request_invalid'
+        message = 'Modal rejected the request configuration'
+        action = 'Check the requested resource configuration and supported Modal operations.'
+    elif isinstance(error, ConflictError):
+        reason = 'resource_conflict'
+        message = 'Modal resource conflicts with an existing operation'
+        action = 'Inspect the existing resource before retrying; do not create a replacement blindly.'
+    return {'failure': {'error': {'code': code, 'retryable': False, 'message': message},
+                        'diagnostics': {'reason': reason, 'upstream_status': status,
+                                        'retry_after_ms': retry_after, 'action': action,
+                                        'context': {'operation': operation}}}}
+
+
 async def main():
     # Keep Modal API calls within the provider's request deadline.
     request, credential = json.load(sys.stdin)
@@ -567,8 +627,6 @@ if __name__ == '__main__':
     try:
         result = asyncio.run(main())
     except Exception as error:
-        # Exception text can include credentials or request details; return only its type.
-        result = {'error': 'Modal operation failed (' + type(error).__name__ + ')'}
-        if isinstance(error, ConfigurationError):
-            result = {'error': str(error)}
+        # Exception text can include credentials or request details; classify safe fields only.
+        result = failure(error, 'adapter')
     print(json.dumps(result, separators=(',', ':'), ensure_ascii=False))

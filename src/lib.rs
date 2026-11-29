@@ -80,9 +80,41 @@ impl ModalProvider {
 
     async fn call_with_credential(
         &self,
+        request: Value,
+        credential: Option<&CredentialValues>,
+    ) -> Result<Value> {
+        self.call_inner(request, credential)
+            .await
+            .map_err(adapter_failure)
+    }
+
+    async fn call_inner(
+        &self,
         mut request: Value,
         credential: Option<&CredentialValues>,
     ) -> Result<Value> {
+        let operation = request
+            .get("operation")
+            .and_then(Value::as_str)
+            .filter(|value| {
+                [
+                    "infer",
+                    "infer_endpoint",
+                    "verify_account",
+                    "configure",
+                    "prepare_image",
+                    "create",
+                    "status",
+                    "terminate",
+                    "exec",
+                    "endpoint_create",
+                    "endpoint_status",
+                    "endpoint_delete",
+                ]
+                .contains(value)
+            })
+            .unwrap_or("adapter")
+            .to_owned();
         if let Some(directory) = &self.state_directory {
             request["state_directory"] = json!(directory);
         }
@@ -137,13 +169,19 @@ impl ModalProvider {
                 "Modal operation failed; check SDK installation, credentials, and sandbox state"
             );
             let value: Value = serde_json::from_slice(&bytes)?;
-            if let Some(error) = value.get("error").and_then(Value::as_str) {
-                return Err(magicmtn_sdk::plugin::ProviderError {
-                    code: magicmtn_sdk::plugin::ErrorCode::UpstreamUnavailable,
-                    retryable: false,
-                    message: error.into(),
-                }
-                .into());
+            if let Some(failure) = value.get("failure") {
+                let mut failure: magicmtn_sdk::plugin::ProviderFailure =
+                    serde_json::from_value(failure.clone())
+                        .context("invalid Modal adapter failure frame")?;
+                failure
+                    .diagnostics
+                    .context
+                    .insert("operation".into(), operation.clone());
+                failure.validate()?;
+                return Err(failure.into());
+            }
+            if value.get("error").is_some() {
+                anyhow::bail!("Modal adapter operation failed");
             }
             Ok::<_, anyhow::Error>(value)
         })
@@ -339,6 +377,24 @@ impl magicmtn_sdk::provider_setup::ProviderSetup for ModalProvider {
     fn verify(&self) -> magicmtn_sdk::BoxFuture<'_, String> {
         Box::pin(self.verify_account())
     }
+}
+
+fn adapter_failure(error: anyhow::Error) -> anyhow::Error {
+    use magicmtn_sdk::plugin::{ErrorCode, ProviderDiagnostics, ProviderError, ProviderFailure};
+    if error.downcast_ref::<ProviderFailure>().is_some() {
+        return error;
+    }
+    let timeout = error
+        .downcast_ref::<tokio::time::error::Elapsed>()
+        .is_some();
+    ProviderFailure {
+        error: ProviderError { code: ErrorCode::UpstreamUnavailable, retryable: false,
+            message: if timeout { "Modal adapter timed out; remote execution may still be active" } else { "Modal adapter failed before returning a valid response" }.into() },
+        diagnostics: ProviderDiagnostics { reason: if timeout { "adapter_timeout" } else { "adapter_failed" }.into(),
+            upstream_status: None, retry_after_ms: None,
+            action: Some("Check the Python runtime and provider process, and inspect resource state before retrying.".into()),
+            context: Default::default() },
+    }.into()
 }
 
 #[cfg(test)]
