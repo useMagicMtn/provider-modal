@@ -36,7 +36,7 @@ bazel test //...
 
 ## Provider behavior
 
-Explicit provider setup creates or selects an app and returns its name and immutable ID. Read-only verification and workload operations look up the saved app without creating a replacement. The host passes the token in the protocol v2 startup exchange. Rust passes it to the Python adapter over stdin. On startup the provider can advertise its capabilities without credentials.
+Explicit provider setup creates or selects an app and returns its name and immutable ID. Read-only verification and workload operations look up the saved app without creating a replacement. The host passes the token in the selected credentialed startup exchange. Rust passes it to the Python adapter over stdin. On startup the provider can advertise its capabilities without credentials.
 
 The adapter resolves each OCI digest to a prepared Modal image ID. It runs the lifetime process and commands as the `sandbox` user and probes the workspace and sandbox agent before returning a new sandbox. The returned metadata records the image, execution user, and VM runtime. Subsequent commands verify these values and the provider's ownership tags before executing. Termination checks ownership and can clean up older provider-owned sandboxes.
 

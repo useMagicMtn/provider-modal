@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+import urllib.error
 from unittest.mock import AsyncMock, Mock, patch
 
 # Load the native protobuf module before patch.dict snapshots sys.modules.
@@ -48,6 +49,20 @@ def process(code=0, stdout=(), stderr=()):
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    def test_error_diagnostics_exclude_upstream_text_and_retain_retry_delay(self):
+        error = urllib.error.HTTPError('https://endpoint/?secret=value', 429,
+            'secret provider message', {'Retry-After': '30', 'Set-Cookie': 'secret'}, None)
+        payload = self.bridge.failure(error, 'infer')['failure']
+        error.close()
+        self.assertEqual(payload['diagnostics']['upstream_status'], 429)
+        self.assertEqual(payload['diagnostics']['retry_after_ms'], 30000)
+        self.assertEqual(payload['diagnostics']['reason'], 'rate_limited')
+        self.assertFalse(payload['error']['retryable'])
+        self.assertNotIn('secret', json.dumps(payload))
+        payload = self.bridge.failure(RuntimeError('secret SDK text'), 'create')['failure']
+        self.assertNotIn('secret', json.dumps(payload))
+        self.assertEqual(payload['diagnostics']['reason'], 'operation_failed')
+
     def setUp(self):
         self.modal = SimpleNamespace(
             App=SimpleNamespace(lookup=SimpleNamespace(aio=AsyncMock(return_value=SimpleNamespace(app_id='ap-TestApp')))),

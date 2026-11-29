@@ -3,7 +3,10 @@ use crate::ModalProvider;
 use anyhow::{Context, Result, ensure};
 use magicmtn_sdk::{
     BoxFuture, InferenceBackend, InferenceRequest, InferenceResponse,
-    plugin::{CredentialSpec, CredentialValues, ErrorCode, ProviderError},
+    plugin::{
+        CredentialSpec, CredentialValues, ErrorCode, ProviderDiagnostics, ProviderError,
+        ProviderFailure,
+    },
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -33,10 +36,12 @@ impl ModalProvider {
             .map_err(|_| error(ErrorCode::InvalidRequest, "invalid Modal chat request"))?;
         if let Some(endpoint_id) = request.model.model.strip_prefix("endpoint:") {
             super::deployments::validate_endpoint_id(endpoint_id)?;
-            ensure!(
-                self.credential.is_some(),
-                "Modal workspace credentials are required"
-            );
+            if self.credential.is_none() {
+                return Err(error(
+                    ErrorCode::InvalidRequest,
+                    "Modal workspace credentials are required",
+                ));
+            }
             let raw = self
                 .call(json!({"operation":"infer_endpoint", "endpoint_id":endpoint_id, "body":body}))
                 .await?;
@@ -62,7 +67,12 @@ impl ModalProvider {
             .inference_credential
             .as_deref()
             .or(file_credential.as_ref())
-            .context("Modal inference requires Proxy Token credentials")?;
+            .ok_or_else(|| {
+                error(
+                    ErrorCode::InvalidRequest,
+                    "Modal inference requires Proxy Token credentials",
+                )
+            })?;
         CredentialSpec {
             fields: vec![
                 "MODAL_PROXY_TOKEN_ID".into(),
@@ -106,12 +116,17 @@ fn read_credential(path: &std::path::Path) -> Result<CredentialValues> {
 }
 
 fn error(code: ErrorCode, message: &str) -> anyhow::Error {
-    ProviderError {
-        code,
-        retryable: false,
-        message: message.into(),
-    }
-    .into()
+    let reason = match code {
+        ErrorCode::InvalidRequest => "invalid_request",
+        ErrorCode::UnsupportedOperation => "unsupported_operation",
+        ErrorCode::UpstreamUnavailable => "invalid_response",
+        ErrorCode::Internal => "internal_error",
+    };
+    ProviderFailure {
+        error: ProviderError { code, retryable: false, message: message.into() },
+        diagnostics: ProviderDiagnostics { reason: reason.into(), upstream_status:None, retry_after_ms:None,
+            action:Some("Check the inference configuration, supported chat schema, and endpoint response compatibility.".into()), context:Default::default() },
+    }.into()
 }
 
 fn chat_body(request: &InferenceRequest) -> Result<Value> {
@@ -232,7 +247,18 @@ fn chat_response(raw: &Value) -> Result<InferenceResponse> {
 
 impl InferenceBackend for ModalProvider {
     fn infer<'a>(&'a self, request: &'a InferenceRequest) -> BoxFuture<'a, InferenceResponse> {
-        Box::pin(async move { self.infer_inner(request).await })
+        Box::pin(async move {
+            self.infer_inner(request).await.map_err(|failure| {
+                if failure.downcast_ref::<ProviderFailure>().is_some() {
+                    failure
+                } else {
+                    error(
+                        ErrorCode::InvalidRequest,
+                        "Modal inference configuration is invalid",
+                    )
+                }
+            })
+        })
     }
 }
 
@@ -307,7 +333,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(
-            error.downcast_ref::<ProviderError>().unwrap().code,
+            error.downcast_ref::<ProviderFailure>().unwrap().error.code,
             ErrorCode::InvalidRequest
         ));
     }

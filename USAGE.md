@@ -1,6 +1,6 @@
 # Use the Modal provider
 
-Use a Modal workspace and environment where your token can manage apps, endpoints, Proxy Tokens, prepared images, and sandboxes. Build and install the provider following the [README](README.md). Use a MagicMtn host with support for provider credential protocol v2.
+Use a Modal workspace and environment where your token can manage apps, endpoints, Proxy Tokens, prepared images, and sandboxes. Build and install the provider following the [README](README.md). Use a MagicMtn host with support for provider credential protocol v4.
 
 ## Install the provider
 
@@ -66,7 +66,7 @@ Pass its absolute interpreter path through `ModalProvider::new` or `MAGICMTN_MOD
 
 ## SDK host integration
 
-For executable hosting, use the installed package's runtime environment and deliver the Modal token through the protocol v2 credential exchange. Invoke provider setup explicitly, persist its returned app name and ID, and pass those settings to subsequent provider processes. Account verification checks the saved app and returns its object ID without creating an app.
+For executable hosting, use the installed package's runtime environment and deliver the Modal token through the credential exchange selected by the installed package. Invoke provider setup explicitly, persist its returned app name and ID, and pass those settings to subsequent provider processes. Account verification checks the saved app and returns its object ID without creating an app.
 
 | Setting                                | Purpose                                                                       |
 | -------------------------------------- | ----------------------------------------------------------------------------- |
@@ -182,3 +182,9 @@ This configuration uses the supplied endpoint and credentials. The API base URL 
 Each sandbox uses Modal's VM runtime with one CPU, 512 MiB of memory, a writable `/workspace`, and outbound networking. Commands run as the `sandbox` user. Supply a wall-clock lifetime from 1 to 86,400 seconds through the host. Direct library calls to `create` use one hour. Create a new sandbox when the lifetime expires.
 
 Bounded execution reports stdout, stderr, exit code, elapsed time, and timeout and truncation flags. Use explicit shell arguments such as `/bin/sh -c` for shell syntax. After an uncertain timeout, inspect the sandbox in Modal before retrying. Sandboxes are named `magicmtn-session-<session UUID>`.
+
+## Error diagnostics
+
+Protocol v4 returns a safe message, stable failure reason, corrective action, and operation context. Inference HTTP failures also include the upstream status and a numeric `Retry-After` delay when supplied. Authentication failures distinguish workspace tokens from endpoint Proxy Tokens. The provider does not replay uncertain operations; inspect resource or inference outcomes before retrying.
+
+The executable also accepts v2 startup frames for hosts using the legacy error shape. Use a v4-capable host to install the v4 package and receive structured diagnostics. Existing v2 packages retain their pinned implementations.
