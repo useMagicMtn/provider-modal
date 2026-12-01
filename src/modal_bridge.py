@@ -44,23 +44,91 @@ def inference_url(endpoint):
     return endpoint.rstrip('/')
 
 
-def inference(request, credential):
-    endpoint = inference_url(request['endpoint'])
+def inference_http(endpoint, credential, path, body=None):
+    endpoint = inference_url(endpoint)
     if not credential or any(not credential.get(key) for key in ('MODAL_PROXY_TOKEN_ID', 'MODAL_PROXY_TOKEN_SECRET')):
         raise ConfigurationError('Modal inference requires Proxy Token credentials')
     token = credential['MODAL_PROXY_TOKEN_ID'] + '.' + credential['MODAL_PROXY_TOKEN_SECRET']
     if any(c.isspace() or ord(c) < 32 for c in token):
         raise ConfigurationError('Invalid Modal Proxy Token credentials')
-    body = json.dumps(request['body'], allow_nan=False).encode()
-    call = urllib.request.Request(endpoint.rstrip('/') + '/chat/completions', data=body,
+    data = json.dumps(body, allow_nan=False).encode() if body is not None else None
+    call = urllib.request.Request(endpoint + path, data=data,
                                   headers={'Authorization': 'Bearer ' + token,
                                            'Content-Type': 'application/json', 'Accept': 'application/json'})
-    # One attempt only: a failed response can still represent completed inference.
-    with urllib.request.build_opener(NoRedirect()).open(call, timeout=290) as response:
+    with urllib.request.build_opener(NoRedirect()).open(call, timeout=20 if body is None else 290) as response:
         result = response.read(2 * 1024 * 1024 + 1)
     if len(result) > 2 * 1024 * 1024:
         raise ConfigurationError('Modal inference response exceeds 2 MiB')
     return json.loads(result)
+
+
+def inference(request, credential):
+    # One attempt only: a failed response can still represent completed inference.
+    if not isinstance(request.get('body'), dict):
+        raise ConfigurationError('Modal inference requires a JSON chat body')
+    return inference_http(request['endpoint'], credential, '/chat/completions', request['body'])
+
+
+def model_entry(identifier, metadata):
+    if (not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z0-9/_.:@-]{1,512}', identifier)):
+        raise ConfigurationError('Modal returned an invalid model identity')
+    if identifier.startswith('endpoint:'):
+        raise ConfigurationError('Modal returned a reserved model identity')
+    context = metadata.get('context_length', metadata.get('max_model_len', 4096))
+    output = metadata.get('max_output_tokens', 1024)
+    if type(context) is not int or type(output) is not int or not 0 < context <= 4294967295 or not 0 < output <= 4294967295:
+        raise ConfigurationError('Modal returned invalid model limits')
+    display = metadata.get('name') or identifier
+    if not isinstance(display, str) or not display.strip():
+        raise ConfigurationError('Modal returned an invalid model name')
+    return {'model': {'id': identifier, 'name': display, 'context_window': context,
+                      'max_tokens': min(output, context)}, 'deployment_required': False}
+
+
+def discover_models(request, credential):
+    page = inference_http(request['endpoint'], credential, '/models')
+    if (not isinstance(page, dict) or page.get('has_more') is True
+            or not isinstance(page.get('data'), list) or len(page['data']) > 4096):
+        raise ConfigurationError('Modal returned an invalid or incomplete model catalog')
+    result = {}
+    for item in page['data']:
+        if not isinstance(item, dict):
+            raise ConfigurationError('Modal returned an invalid model catalog')
+        capabilities = item.get('capabilities', {})
+        if not isinstance(capabilities, dict):
+            raise ConfigurationError('Modal returned invalid model capabilities')
+        if capabilities.get('tools') is False or capabilities.get('function_calling') is False:
+            continue
+        entry = model_entry(item.get('id'), item)
+        identifier = entry['model']['id']
+        if identifier in result:
+            raise ConfigurationError('Modal returned duplicate model identities')
+        result[identifier] = entry
+    return [result[key] for key in sorted(result)]
+
+
+async def discover_managed_models(request, client):
+    if client is None:
+        raise ConfigurationError('Modal workspace credentials are required')
+    app_id = (await lookup_app(client)).app_id
+    directory = request.get('state_directory') or os.environ.get('MAGICMTN_MODAL_STATE_DIRECTORY')
+    if not directory or not (Path(directory) / 'deployments.json').exists():
+        return []
+    with managed_state(request, app_id) as (_, state):
+        if len(state['deployments']) > 4096:
+            raise ConfigurationError('Modal endpoint catalog exceeds its bounds')
+        result = []
+        for record in state['deployments'].values():
+            endpoint_id = record.get('endpoint_id')
+            if not endpoint_id or record.get('deleted') or record.get('delete_requested'):
+                continue
+            owned_endpoint(state, endpoint_id)
+            info = await endpoint_info(client, endpoint_id, record)
+            if info.status == api_pb2.EndpointGetInfoResponse.ENDPOINT_STATUS_LIVE:
+                entry = model_entry(endpoint_id, {'name': record['name']})
+                entry['model']['id'] = 'endpoint:' + endpoint_id
+                result.append(entry)
+    return sorted(result, key=lambda item: item['model']['id'])
 
 
 def sandbox_command(command):
@@ -424,6 +492,8 @@ async def managed_operation(request, client, app_id=None):
 
 
 async def dispatch(request, client=None):
+    if request['operation'] == 'managed_models_list':
+        return await discover_managed_models(request, client)
     if request['operation'] in ('endpoint_create', 'endpoint_status', 'endpoint_delete', 'infer_endpoint'):
         if client is None:
             raise ConfigurationError('Modal workspace credentials are required')
@@ -609,9 +679,9 @@ def failure(error, operation):
 async def main():
     # Keep Modal API calls within the provider's request deadline.
     request, credential = json.load(sys.stdin)
-    if request.get('operation') == 'infer':
+    if request.get('operation') in ('infer', 'models_list'):
         # Inference uses Proxy Tokens and does not open a workspace SDK client.
-        return await asyncio.to_thread(inference, request, credential)
+        return await asyncio.to_thread(discover_models if request['operation'] == 'models_list' else inference, request, credential)
     async with asyncio.timeout(1600 if request.get('operation') == 'prepare_image'
                                else 300 if request.get('operation') == 'infer_endpoint' else 45):
         if credential is None:

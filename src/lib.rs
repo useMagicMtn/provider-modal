@@ -99,6 +99,8 @@ impl ModalProvider {
             .filter(|value| {
                 [
                     "infer",
+                    "models_list",
+                    "managed_models_list",
                     "infer_endpoint",
                     "verify_account",
                     "configure",
