@@ -17,12 +17,7 @@ async fn main() -> Result<()> {
         magicmtn_sdk::plugin::InferenceDeploymentOperation::Status,
         magicmtn_sdk::plugin::InferenceDeploymentOperation::Delete,
     ];
-    capabilities.inference_models = vec![magicmtn_sdk::plugin::InferenceModel {
-        id: "moonshotai/Kimi-K3".into(),
-        name: "Kimi K3".into(),
-        context_window: 1_048_576,
-        max_tokens: 32_768,
-    }];
+    capabilities.inference_model_discovery = true;
     let setup = SetupSpec {
         options: [
             (
@@ -86,6 +81,9 @@ async fn main() -> Result<()> {
                         Operation::InferenceDeploymentDelete { resource } => {
                             provider.delete(&resource).await?;
                             Ok(Value::Done)
+                        }
+                        Operation::InferenceModelsList => {
+                            provider.list_models().await.map(Value::InferenceModels)
                         }
                         Operation::Infer { request } => {
                             provider.infer(&request).await.map(Value::Inference)

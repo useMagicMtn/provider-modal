@@ -42,6 +42,9 @@ case "$payload" in
  *'"operation":"verify_account"'*)
   printf 'verify\n' >> '__LOG__'
   printf '%s\n' '"ap-Fixture"' ;;
+ *'"operation":"models_list"'*)
+  printf 'models-list\n' >> '__LOG__'
+  printf '%s\n' '[{"model":{"id":"org/synthetic-chat","name":"Synthetic chat","context_window":4096,"max_tokens":1024},"deployment_required":false}]' ;;
  *'"operation":"infer"'*)
   case "$payload" in *'"MODAL_TOKEN_ID"'*) exit 1 ;; esac
   case "$payload" in *'"MODAL_PROXY_TOKEN_ID":"wk-fixture"'*) ;; *) exit 1 ;; esac
@@ -113,8 +116,11 @@ esac
             .is_none()
     );
     let choices = &manifest["outcome"]["ok"]["value"]["capabilities"]["inference_models"];
-    assert_eq!(choices[0]["id"], "moonshotai/Kimi-K3");
-    assert_eq!(choices[0]["name"], "Kimi K3");
+    assert!(choices.is_null());
+    assert_eq!(
+        manifest["outcome"]["ok"]["value"]["capabilities"]["inference_model_discovery"],
+        true
+    );
     assert!(
         manifest["outcome"]["ok"]["value"]["capabilities"]
             .get("default_model")
@@ -133,6 +139,15 @@ esac
         "normal startup must not verify or configure an account"
     );
     let operation = |id, name, arguments| json!({"id":id,"protocol_version":2,"provider":"modal","operation":{"name":name,"arguments":arguments}});
+    let catalog = exchange(
+        &mut provider,
+        operation(20, "inference_models_list", Value::Null),
+    );
+    assert_eq!(catalog["outcome"]["ok"]["kind"], "inference_models");
+    assert_eq!(
+        catalog["outcome"]["ok"]["value"][0]["model"]["id"],
+        "org/synthetic-chat"
+    );
     let configured = exchange(
         &mut provider,
         operation(
@@ -224,7 +239,7 @@ esac
     assert!(provider.wait().unwrap().success());
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        "configure\nterminate\ninfer\ndeployment\ndeployment\nmanaged-infer\ndelete\n"
+        "models-list\nconfigure\nterminate\ninfer\ndeployment\ndeployment\nmanaged-infer\ndelete\n"
     );
 
     let mut verification = command.spawn().unwrap();
@@ -234,7 +249,7 @@ esac
     assert!(verification.wait().unwrap().success());
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        "configure\nterminate\ninfer\ndeployment\ndeployment\nmanaged-infer\ndelete\nverify\n"
+        "models-list\nconfigure\nterminate\ninfer\ndeployment\ndeployment\nmanaged-infer\ndelete\nverify\n"
     );
 }
 

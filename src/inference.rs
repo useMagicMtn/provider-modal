@@ -246,6 +246,65 @@ fn chat_response(raw: &Value) -> Result<InferenceResponse> {
 }
 
 impl InferenceBackend for ModalProvider {
+    fn list_models(&self) -> BoxFuture<'_, Vec<magicmtn_sdk::plugin::DiscoveredModel>> {
+        Box::pin(async move {
+            tokio::time::timeout(std::time::Duration::from_secs(25), async {
+                let mut models = Vec::new();
+                if let Some(endpoint) = self.inference_endpoint.as_deref() {
+                    let file_credential = self
+                        .inference_credential_file
+                        .as_deref()
+                        .filter(|_| self.inference_credential.is_none())
+                        .map(read_credential)
+                        .transpose()?;
+                    let credential = self
+                        .inference_credential
+                        .as_deref()
+                        .or(file_credential.as_ref())
+                        .context("Modal inference requires Proxy Token credentials")?;
+                    let raw = self
+                        .call_with_credential(
+                            json!({"operation":"models_list", "endpoint":endpoint}),
+                            Some(credential),
+                        )
+                        .await?;
+                    models.extend(
+                        serde_json::from_value::<Vec<magicmtn_sdk::plugin::DiscoveredModel>>(raw)
+                            .context("invalid Modal model catalog")?,
+                    );
+                }
+                if self.state_directory.is_some() {
+                    let raw = self
+                        .call(json!({"operation":"managed_models_list"}))
+                        .await?;
+                    models.extend(
+                        serde_json::from_value::<Vec<magicmtn_sdk::plugin::DiscoveredModel>>(raw)
+                            .context("invalid Modal endpoint catalog")?,
+                    );
+                }
+                ensure!(
+                    models.len() <= 4096,
+                    "Modal model catalog exceeds its bounds"
+                );
+                models.sort_by(|a, b| a.model.id.cmp(&b.model.id));
+                ensure!(
+                    models
+                        .windows(2)
+                        .all(|pair| pair[0].model.id != pair[1].model.id),
+                    "duplicate Modal model identity"
+                );
+                Ok(models)
+            })
+            .await
+            .map_err(|_| {
+                error(
+                    ErrorCode::UpstreamUnavailable,
+                    "Modal model discovery timed out",
+                )
+            })?
+        })
+    }
+
     fn infer<'a>(&'a self, request: &'a InferenceRequest) -> BoxFuture<'a, InferenceResponse> {
         Box::pin(async move {
             self.infer_inner(request).await.map_err(|failure| {

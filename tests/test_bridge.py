@@ -254,6 +254,60 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(NotFoundError):
                 await self.bridge.dispatch(request, client)
 
+    def test_models_list_uses_proxy_token_get_and_filters_without_inference(self):
+        credential = {'MODAL_PROXY_TOKEN_ID': 'wk-test', 'MODAL_PROXY_TOKEN_SECRET': 'ws-test'}
+        payload = {'data': [
+            {'id': 'org/synthetic-chat', 'name': 'Synthetic chat', 'max_model_len': 32768, 'max_output_tokens': 4096},
+            {'id': 'org/no-tools', 'capabilities': {'tools': False}}]}
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = json.dumps(payload).encode()
+        opener = Mock()
+        opener.open.return_value = response
+        with patch.object(self.bridge.urllib.request, 'build_opener', return_value=opener):
+            models = self.bridge.discover_models({'endpoint': 'https://fixture.modal.direct/v1'}, credential)
+        self.assertEqual(len(models), 1)
+        self.assertEqual(models[0]['model']['id'], 'org/synthetic-chat')
+        self.assertEqual(models[0]['model']['context_window'], 32768)
+        self.assertFalse(models[0]['deployment_required'])
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.get_method(), 'GET')
+        self.assertEqual(request.full_url, 'https://fixture.modal.direct/v1/models')
+        self.assertIsNone(request.data)
+        self.assertEqual(request.headers['Authorization'], 'Bearer wk-test.ws-test')
+        opener.open.assert_called_once()
+
+    def test_models_list_rejects_partial_duplicates_and_invalid_limits(self):
+        for payload in [
+            {'data': [], 'has_more': True},
+            {'data': [{'id': 'chat'}, {'id': 'chat'}]},
+            {'data': [{'id': 'bad identity'}]},
+            {'data': [{'id': 'chat', 'max_model_len': 0}]},
+        ]:
+            with patch.object(self.bridge, 'inference_http', return_value=payload):
+                with self.assertRaises(self.bridge.ConfigurationError):
+                    self.bridge.discover_models({'endpoint': 'https://fixture.modal.direct/v1'}, {})
+
+    async def test_managed_catalog_checks_ownership_without_creating_endpoints_or_tokens(self):
+        import tempfile
+        client = self.managed_client()
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {}, clear=True):
+            request = self.managed_request(directory)
+            created = await self.bridge.dispatch(request, client)
+            for stub in vars(client._stub).values():
+                if hasattr(stub, 'reset_mock'):
+                    stub.reset_mock()
+            models = await self.bridge.dispatch(dict(request, operation='managed_models_list'), client)
+            self.assertEqual(models[0]['model']['id'], 'endpoint:' + created['resource']['provider_id'])
+            self.assertFalse(models[0]['deployment_required'])
+            client._stub.EndpointCreate.assert_not_awaited()
+            client._stub.WebhookTokenCreate.assert_not_awaited()
+            client._stub.EndpointGetInfo.assert_awaited_once()
+            with patch.object(self.bridge, 'lookup_app', new=AsyncMock(return_value=SimpleNamespace(app_id='ap-Other'))):
+                with self.assertRaises(self.bridge.ConfigurationError):
+                    await self.bridge.dispatch(dict(request, operation='managed_models_list'), client)
+
     async def test_managed_inference_discovers_url_and_keeps_credentials_out_of_responses(self):
         import tempfile
         client = self.managed_client()

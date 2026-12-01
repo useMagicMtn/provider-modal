@@ -188,3 +188,9 @@ Bounded execution reports stdout, stderr, exit code, elapsed time, and timeout a
 Protocol v4 returns a safe message, stable failure reason, corrective action, and operation context. Inference HTTP failures also include the upstream status and a numeric `Retry-After` delay when supplied. Authentication failures distinguish workspace tokens from endpoint Proxy Tokens. The provider does not replay uncertain operations; inspect resource or inference outcomes before retrying.
 
 The executable also accepts v2 startup frames for hosts using the legacy error shape. Use a v4-capable host to install the v4 package and receive structured diagnostics. Existing v2 packages retain their pinned implementations.
+
+## Model discovery and refresh
+
+Runtime discovery queries `/models` on the configured OpenAI-compatible inference URL using its Proxy Token. It also reads saved provider-owned endpoint records and checks their current identity and status with workspace credentials, returning live endpoints as `endpoint:<endpoint-id>`. Supply the inference URL and Proxy Token for an external inference service, or the private state directory and workspace credentials for provider-managed endpoints. Discovery creates no endpoints, tokens, or inference requests. Token limits come from endpoint metadata when supplied; missing limits use a conservative 4,096-token context budget and 1,024-token output budget.
+
+MagicMtn caches the returned catalog per provider connection and refreshes it when the provider or connection changes. After changing model availability externally, request an explicit refresh with `POST /v1/provider-connections/{connection-id}/models/refresh` on your MagicMtn control plane, or `POST /v1/pi/catalog/refresh` on the local service. SDK hosts call `InferenceBackend::list_models()` or the `inference_models_list` RPC operation. Provider inspection with `describe` remains offline and credential-free.
