@@ -5,6 +5,13 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/useMagicMtn/provider-modal" alt="Apache 2.0 license"></a>
+  <a href="https://app.codecov.io/gh/useMagicMtn/provider-modal"><img src="https://codecov.io/gh/useMagicMtn/provider-modal/branch/main/graph/badge.svg" alt="Code coverage"></a>
+</p>
+
+<p align="center"><a href="https://magicmtn.ai/registry/modal">View in the Provider Registry</a> &nbsp;•&nbsp; <a href="CONTRIBUTING.md">Contributing</a></p>
+
 # Modal provider for MagicMtn
 
 Run MagicMtn sandboxes and chat inference on [Modal](https://modal.com/). Launch a Linux VM from a prepared image, run commands in its workspace, and terminate it from a standalone MagicMtn installation or a Rust SDK host.
