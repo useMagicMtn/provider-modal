@@ -131,7 +131,12 @@ impl ModalProvider {
         } else {
             55
         };
+        let limit = magicmtn_sdk::plugin::rpc::MessageLimit::from_env()?.bytes();
         let mut command = Command::new(&self.python);
+        command.env(
+            magicmtn_sdk::plugin::rpc::MAX_MESSAGE_BYTES_ENV,
+            limit.to_string(),
+        );
         command
             .env_remove("MODAL_PROXY_TOKEN_ID")
             .env_remove("MODAL_PROXY_TOKEN_SECRET");
@@ -152,15 +157,14 @@ impl ModalProvider {
         let output = child.stdout.take().context("adapter stdout missing")?;
         tokio::time::timeout(Duration::from_secs(deadline), async {
             let payload = zeroize::Zeroizing::new(serde_json::to_vec(&(&request, credential))?);
+            ensure!(
+                payload.len() as u64 <= limit,
+                "adapter request exceeds message limit"
+            );
             input.write_all(&payload).await?;
             drop(payload);
             drop(input);
             let mut bytes = Vec::new();
-            let limit = if inference {
-                4 * 1024 * 1024
-            } else {
-                256 * 1024
-            };
             output.take(limit + 1).read_to_end(&mut bytes).await?;
             ensure!(
                 bytes.len() as u64 <= limit,
