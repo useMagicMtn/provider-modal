@@ -44,6 +44,13 @@ def inference_url(endpoint):
     return endpoint.rstrip('/')
 
 
+def message_limit():
+    limit = int(os.environ["MAGICMTN_RPC_MAX_MESSAGE_BYTES"])
+    if limit <= 0:
+        raise ConfigurationError("invalid message limit")
+    return limit
+
+
 def inference_http(endpoint, credential, path, body=None):
     endpoint = inference_url(endpoint)
     if not credential or any(not credential.get(key) for key in ('MODAL_PROXY_TOKEN_ID', 'MODAL_PROXY_TOKEN_SECRET')):
@@ -52,13 +59,15 @@ def inference_http(endpoint, credential, path, body=None):
     if any(c.isspace() or ord(c) < 32 for c in token):
         raise ConfigurationError('Invalid Modal Proxy Token credentials')
     data = json.dumps(body, allow_nan=False).encode() if body is not None else None
+    if data is not None and len(data) > message_limit():
+        raise ConfigurationError("Modal inference payload exceeds message limit")
     call = urllib.request.Request(endpoint + path, data=data,
                                   headers={'Authorization': 'Bearer ' + token,
                                            'Content-Type': 'application/json', 'Accept': 'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(call, timeout=20 if body is None else 290) as response:
-        result = response.read(2 * 1024 * 1024 + 1)
-    if len(result) > 2 * 1024 * 1024:
-        raise ConfigurationError('Modal inference response exceeds 2 MiB')
+        result = response.read(message_limit() + 1)
+    if len(result) > message_limit():
+        raise ConfigurationError('Modal inference response exceeds message limit')
     return json.loads(result)
 
 
@@ -678,7 +687,10 @@ def failure(error, operation):
 
 async def main():
     # Keep Modal API calls within the provider's request deadline.
-    request, credential = json.load(sys.stdin)
+    raw = sys.stdin.buffer.read(message_limit() + 1)
+    if len(raw) > message_limit():
+        raise ConfigurationError("adapter request exceeds message limit")
+    request, credential = json.loads(raw)
     if request.get('operation') in ('infer', 'models_list'):
         # Inference uses Proxy Tokens and does not open a workspace SDK client.
         return await asyncio.to_thread(discover_models if request['operation'] == 'models_list' else inference, request, credential)

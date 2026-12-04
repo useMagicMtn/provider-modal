@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import shlex
 import importlib.util
@@ -64,6 +65,9 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload['diagnostics']['reason'], 'operation_failed')
 
     def setUp(self):
+        policy = patch.dict("os.environ", {"MAGICMTN_RPC_MAX_MESSAGE_BYTES": "1048576"})
+        policy.start()
+        self.addCleanup(policy.stop)
         self.modal = SimpleNamespace(
             App=SimpleNamespace(lookup=SimpleNamespace(aio=AsyncMock(return_value=SimpleNamespace(app_id='ap-TestApp')))),
             Image=SimpleNamespace(from_id=Mock(return_value='prepared-image')),
@@ -373,7 +377,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         opener = Mock()
         opener.open.return_value = response
         with patch.object(self.bridge.urllib.request, 'build_opener', return_value=opener) as build:
-            with patch.object(self.bridge.json, 'load', return_value=[request, credential]):
+            with patch.object(self.bridge.sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(json.dumps([request, credential]).encode()))):
                 self.assertEqual((await self.bridge.main())['model'], 'resolved')
         call = opener.open.call_args.args[0]
         self.assertEqual(call.full_url, 'https://fixture.modal.run/v1/chat/completions')
@@ -394,6 +398,20 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(self.bridge.ConfigurationError):
                 self.bridge.inference({'endpoint': 'https://fixture/v1'}, {})
             build.assert_not_called()
+
+    def test_inference_accepts_large_response_when_host_allows_it(self):
+        request = {'endpoint': 'https://fixture.modal.run/v1', 'body': {}}
+        credential = {'MODAL_PROXY_TOKEN_ID': 'id', 'MODAL_PROXY_TOKEN_SECRET': 'secret'}
+        raw = json.dumps({'padding': 'x' * (3 * 1024 * 1024)}).encode()
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = raw
+        opener = Mock()
+        opener.open.return_value = response
+        with patch.dict('os.environ', {'MAGICMTN_RPC_MAX_MESSAGE_BYTES': '8388608'}), patch.object(self.bridge.urllib.request, 'build_opener', return_value=opener):
+            self.assertEqual(len(self.bridge.inference(request, credential)['padding']), 3 * 1024 * 1024)
+            response.read.assert_called_once_with(8388609)
 
     def test_inference_bounds_responses_and_does_not_retry(self):
         request = {'endpoint': 'https://fixture.modal.run/v1', 'body': {}}
@@ -520,7 +538,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
         async def invoke(request, token):
             payload = [request, {'MODAL_TOKEN_ID': token, 'MODAL_TOKEN_SECRET': 'fixture-secret'}]
-            with patch.object(self.bridge.json, 'load', return_value=payload):
+            with patch.object(self.bridge.sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(json.dumps(payload).encode()))):
                 return await self.bridge.main()
 
         verify = {'operation': 'verify_account'}

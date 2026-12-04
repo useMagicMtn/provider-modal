@@ -325,3 +325,52 @@ printf '%s\n' '{"failure":{"error":{"code":"upstream_unavailable","retryable":fa
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn full_context_frames_reach_dispatch_without_starting_the_adapter() {
+    let executable = std::env::var_os("MAGICMTN_TEST_PROVIDER")
+        .or_else(|| {
+            option_env!("CARGO_BIN_EXE_magicmtn-provider-modal").map(std::ffi::OsString::from)
+        })
+        .expect("provider executable required");
+    let mut child = Command::new(executable)
+        .env_clear()
+        .env("MAGICMTN_MODAL_PYTHON", "/adapter-must-not-start")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let startup = json!({"id":1,"protocol_version":4,"provider":"modal",
+        "credential":{"MODAL_TOKEN_ID":"fixture","MODAL_TOKEN_SECRET":"fixture"},
+        "verify_account":false});
+    let request = json!({"id":2,"protocol_version":4,"provider":"modal",
+        "operation":{"name":"infer","arguments":{"request":{"task":"frame-check",
+            "model":{"model":"fixture","parameters":{}},
+            "input":{"messages":[{"role":"user","content":"context ".repeat(700_000)}]}}}}});
+    let bytes = serde_json::to_vec(&request).unwrap();
+    assert!(bytes.len() > 4 * 1024 * 1024);
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, "{startup}").unwrap();
+    input.write_all(&bytes).unwrap();
+    input.write_all(b"\n").unwrap();
+    drop(input);
+    let result = child.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let replies: Vec<Value> = String::from_utf8(result.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2);
+    assert_eq!(replies[1]["id"], 2);
+    let outcome = &replies[1]["outcome"];
+    let code = outcome["error"]["code"]
+        .as_str()
+        .or_else(|| outcome["failure"]["error"]["code"].as_str());
+    assert_eq!(code, Some("unsupported_operation"));
+}
