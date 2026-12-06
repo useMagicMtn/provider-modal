@@ -11,6 +11,23 @@ use tokio::{
     process::Command,
 };
 
+/// Disk is Modal's guaranteed ephemeral capacity. Sandbox requests cannot
+/// reserve extra disk. CPU units follow Modal's two vCPUs per physical core.
+pub fn computer_offerings() -> Vec<magicmtn_sdk::computer::ComputerOffering> {
+    use magicmtn_sdk::computer::{ComputerOffering, OperatingSystem};
+    [(1, 1), (2, 4), (2, 8), (4, 8)]
+        .into_iter()
+        .map(|(vcpu, ram_gib)| ComputerOffering {
+            id: format!("linux-{vcpu}cpu-{ram_gib}gib"),
+            os: OperatingSystem::Linux,
+            vcpu,
+            ram_mib: ram_gib * 1024,
+            min_disk_gib: 25,
+            max_disk_gib: 25,
+        })
+        .collect()
+}
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ADAPTER: &str = include_str!("modal_bridge.py");
 
@@ -263,6 +280,22 @@ impl SandboxBackend for ModalProvider {
                 )
                 .await?,
             )?)
+        })
+    }
+    fn create_computer<'a>(
+        &'a self,
+        template: &'a str,
+        ttl_seconds: u32,
+        allocation: &'a magicmtn_sdk::computer::ComputerAllocation,
+    ) -> BoxFuture<'a, ProviderSandbox> {
+        Box::pin(async move {
+            let shape = computer_offerings()
+                .into_iter()
+                .find(|s| s.supports(allocation))
+                .context("unsupported Modal computer allocation")?;
+            let (image, session) = image_spec(template)?;
+            let request = json!({"operation":"create","image":image,"session":session.to_string(),"ttl_seconds":ttl_seconds,"cpu_cores": f64::from(shape.vcpu)/2.0,"ram_mib":shape.ram_mib});
+            Ok(serde_json::from_value(self.call(request).await?)?)
         })
     }
     fn create_with_ttl<'a>(

@@ -443,6 +443,13 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await self.bridge.dispatch({'operation': 'configure', 'options': {'inference_url': 'http://bad'}}, object())
         self.modal.App.lookup.aio.assert_not_awaited()
 
+    async def test_requested_computer_size_reaches_modal(self):
+        with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP':'test-app'}):
+            await self.bridge.dispatch({'operation':'create','image':self.image,'session':'session','cpu_cores':2.0,'ram_mib':8192})
+        options = self.modal.Sandbox.create.aio.call_args.kwargs
+        self.assertEqual(options['cpu'], (2.0,2.0))
+        self.assertEqual(options['memory'], (8192,8192))
+
     async def test_create_reattach_exec_and_terminate(self):
         with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP':'test-app'}):
             result = await self.bridge.dispatch({'operation':'create','image':self.image,'session':'session'})

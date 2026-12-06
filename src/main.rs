@@ -11,6 +11,7 @@ use std::sync::Arc;
 async fn main() -> Result<()> {
     let mut capabilities =
         Capabilities::sandbox(vec![PrepareImage, Create, Terminate, Exec, ExecBounded]);
+    capabilities.computer_offerings = magicmtn_provider_modal::computer_offerings();
     capabilities.inference_tasks = vec!["chat".into()];
     capabilities.inference_deployment_operations = vec![
         magicmtn_sdk::plugin::InferenceDeploymentOperation::Create,
@@ -92,6 +93,14 @@ async fn main() -> Result<()> {
                             .prepare_image(&images)
                             .await
                             .map(Value::PreparedImage),
+                        Operation::ComputerCreate {
+                            template,
+                            ttl_seconds,
+                            allocation,
+                        } => provider
+                            .create_computer(&template, ttl_seconds, &allocation)
+                            .await
+                            .map(Value::Sandbox),
                         Operation::SandboxCreate {
                             template,
                             ttl_seconds,
