@@ -1,6 +1,6 @@
 # Contributing
 
-Follow the [README](README.md) for source installation and the [usage guide](USAGE.md) for Modal configuration. The Rust executable implements the MagicMtn `SandboxBackend` interface using the official Modal Python SDK and `InferenceBackend` using OpenAI-compatible HTTPS endpoints. `InferenceDeploymentBackend` creates, inspects, and permanently deletes provider-owned endpoints. The adapter source is embedded in the executable.
+Follow the [README](README.md) for installation and the [usage guide](USAGE.md) for Modal configuration. The Rust executable implements the MagicMtn `SandboxBackend` interface using the official Modal Python SDK and `InferenceBackend` using OpenAI-compatible HTTPS endpoints. `InferenceDeploymentBackend` creates, inspects, and permanently deletes provider-owned endpoints. The adapter source is embedded in the executable.
 
 ## Development setup
 
@@ -24,6 +24,18 @@ cargo check --locked --lib --no-default-features
 ```
 
 Bridge unit tests use fake Modal objects and mocked inference HTTP transport. Rust tests check chat schemas, tool calls, and executable discovery and dispatch. The SDK import test uses the pinned real SDK. All automated tests run without a Modal account. Use an independent Modal app for live verification. Prepare an image, launch a sandbox, run a command, rotate to a second token for the same app, run another command, and terminate the sandbox. Confirm cleanup in Modal.
+
+## Build and install from source
+
+Install MagicMtn following its [contributor guide](https://github.com/useMagicMtn/magicmtn/blob/main/CONTRIBUTING.md), Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Keep this checkout beside the `magicmtn` checkout and use the [pinned SDK revision](MODULE.bazel). Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
+
+```sh
+test -f .cargo/config.toml || cp .cargo/config.toml.example .cargo/config.toml
+./package.sh
+magic provider install --file PATH_TO_PACKAGE
+```
+
+Replace `PATH_TO_PACKAGE` with the path printed by `package.sh`. Start the local server, then configure the token with `magic provider configure modal --secret-file ./modal-credentials.json`. Follow the [setup guide](USAGE.md#prepare-images-with-magicmtn) for image preparation.
 
 ## Update Python dependencies
 
