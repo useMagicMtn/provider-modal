@@ -575,6 +575,8 @@ async def dispatch(request, client=None):
             raise ConfigurationError('Modal credentials are required for account verification')
         return (await lookup_app(client)).app_id
     if request['operation'] == 'create':
+        cores = request.get('cpu_cores', 1.0)
+        memory = request.get('ram_mib', 512)
         ttl_seconds = request.get('ttl_seconds', 3600)
         if type(ttl_seconds) is not int or not 1 <= ttl_seconds <= 86400:
             raise ConfigurationError('Modal sandbox TTL must be 1 to 86400 seconds')
@@ -585,7 +587,7 @@ async def dispatch(request, client=None):
             app=app, image=image, client=client, name='magicmtn-session-' + request['session'],
             tags={'magicmtn': 'modal', 'magicmtn_image': request['image'], 'magicmtn_session': request['session'],
                   'magicmtn_runtime': 'vm', 'magicmtn_user': 'sandbox', 'magicmtn_prepared_image': image_id},
-            cpu=(1.0, 1.0), memory=(512, 512), timeout=ttl_seconds,
+            cpu=(cores, cores), memory=(memory, memory), timeout=ttl_seconds,
             block_network=False, runtime='vm', workdir='/workspace',
         )
         try:
