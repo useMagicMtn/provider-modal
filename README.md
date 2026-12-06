@@ -20,21 +20,22 @@ Run MagicMtn sandboxes and chat inference on [Modal](https://modal.com/). Launch
 
 Install the provider with `magic provider install modal` and configure a token for your Modal workspace. Installation includes a private Python runtime and the Modal SDK. Configuration creates or selects an app named `magicmtn` and establishes account access; use `--option app=NAME` to choose another app name. MagicMtn prepares Canonical or your custom Linux AMD64 image on Modal and saves the resulting image ID locally. See the [setup guide](USAGE.md#prepare-images-with-magicmtn).
 
-## Build and install
-
-Install [MagicMtn](https://github.com/useMagicMtn/magicmtn#install-from-source), Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Keep this checkout beside the `magicmtn` checkout and use the [pinned SDK revision](MODULE.bazel). Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
-
-```sh
-test -f .cargo/config.toml || cp .cargo/config.toml.example .cargo/config.toml
-./package.sh
-magic provider install --file PATH_TO_PACKAGE
-```
-
-Replace `PATH_TO_PACKAGE` with the path printed by `package.sh`. Start the local server, then configure the token with `magic provider configure modal --secret-file ./modal-credentials.json`. Follow the [setup guide](USAGE.md#prepare-images-with-magicmtn) for image preparation.
-
 ## Run inference
 
 Configure your workspace token with `magic provider configure modal --secret-file ./modal-credentials.json`. When the host creates an inference deployment for a selected model, the provider provisions its endpoint, discovers its URL, and manages the inference credentials. The provider implements `InferenceBackend` for chat, tool calls, and usage reporting, `InferenceDeploymentBackend` for endpoint creation, inspection, and deletion, and `SandboxBackend` for isolated compute. See the [inference setup and SDK example](USAGE.md#chat-inference).
+
+## Computer offerings
+
+The provider advertises these Linux configurations.
+
+| vCPU | RAM   | Guaranteed disk |
+| ---- | ----- | --------------- |
+| 1    | 1 GiB | 25 GiB          |
+| 2    | 4 GiB | 25 GiB          |
+| 2    | 8 GiB | 25 GiB          |
+| 4    | 8 GiB | 25 GiB          |
+
+Disk requests set a minimum, so `--disk 10` qualifies against Modal's 25 GiB guarantee. A range such as `--disk 10..20` excludes these offerings.
 
 ## Run a sandbox
 
@@ -47,7 +48,13 @@ magic computer exec "$sandbox_id" -- /bin/echo "Hello from Modal"
 magic computer terminate "$sandbox_id" --yes
 ```
 
-See the [usage guide](USAGE.md) for runtime behavior and SDK integration, and [CONTRIBUTING.md](CONTRIBUTING.md) for development and packaging.
+To select 2 vCPUs and 4 GiB of RAM, run:
+
+```sh
+magic computer new --provider modal --image canonical --vcpu 2 --ram 4 --disk 10
+```
+
+See the [usage guide](USAGE.md) for runtime behavior and [CONTRIBUTING.md](CONTRIBUTING.md) for source builds, SDK integration, tests, and packaging.
 
 ## License
 
