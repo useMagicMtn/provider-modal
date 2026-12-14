@@ -443,16 +443,36 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await self.bridge.dispatch({'operation': 'configure', 'options': {'inference_url': 'http://bad'}}, object())
         self.modal.App.lookup.aio.assert_not_awaited()
 
+    async def test_restricted_network_is_bound_before_create(self):
+        self.modal.OutboundRoute = Mock()
+        self.modal.OutboundPolicy = Mock()
+        request = {'operation':'create', 'image':self.image, 'session':'session'}
+        with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP':'test-app'}):
+            for destinations in [[], [{'host':'registry.npmjs.org', 'port':443}]]:
+                await self.bridge.dispatch(dict(request, egress={'restricted': destinations}))
+                routes = [self.modal.OutboundRoute.any().block()]
+                if destinations:
+                    self.modal.OutboundRoute.tls.assert_called_once_with(domains=['registry.npmjs.org'])
+                    routes.insert(0, self.modal.OutboundRoute.tls.return_value)
+                self.modal.OutboundPolicy.assert_called_with(routes=routes)
+                options = self.modal.Sandbox.create.aio.call_args.kwargs
+                self.assertIs(options['outbound_policy'], self.modal.OutboundPolicy.return_value)
+                self.assertNotIn('block_network', options)
+            for policy in [None, {}, {'restricted':[{'host':'example.org','port':80}]}]:
+                with self.assertRaises(self.bridge.ConfigurationError):
+                    await self.bridge.dispatch(dict(request, egress=policy))
+            self.assertEqual(self.modal.Sandbox.create.aio.await_count, 2)
+
     async def test_requested_computer_size_reaches_modal(self):
         with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP':'test-app'}):
-            await self.bridge.dispatch({'operation':'create','image':self.image,'session':'session','cpu_cores':2.0,'ram_mib':8192})
+            await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':self.image,'session':'session','cpu_cores':2.0,'ram_mib':8192})
         options = self.modal.Sandbox.create.aio.call_args.kwargs
         self.assertEqual(options['cpu'], (2.0,2.0))
         self.assertEqual(options['memory'], (8192,8192))
 
     async def test_create_reattach_exec_and_terminate(self):
         with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP':'test-app'}):
-            result = await self.bridge.dispatch({'operation':'create','image':self.image,'session':'session'})
+            result = await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':self.image,'session':'session'})
         self.assertEqual(result['provider_id'], 'sb-test')
         self.assertNotIn('image_identity', result['metadata'])
         options = self.modal.Sandbox.create.aio.call_args.kwargs
@@ -549,7 +569,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 return await self.bridge.main()
 
         verify = {'operation': 'verify_account'}
-        create = {'operation': 'create', 'image': self.image, 'session': 'session'}
+        create = {'operation': 'create', 'egress': 'unrestricted', 'image': self.image, 'session': 'session'}
         with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP_ID': 'ap-TestApp'}):
             self.assertEqual(await invoke(verify, 'first-token'), 'ap-TestApp')
             sandbox = await invoke(create, 'first-token')
@@ -572,7 +592,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_changed_app_identity_fails_before_allocation(self):
         client = object()
-        request = {'operation': 'create', 'image': self.image, 'session': 'session'}
+        request = {'operation': 'create', 'egress': 'unrestricted', 'image': self.image, 'session': 'session'}
         with patch.dict('os.environ', {**self.mapping, 'MAGICMTN_MODAL_APP_ID': 'ap-OtherApp'}):
             with self.assertRaises(self.bridge.ConfigurationError):
                 await self.bridge.dispatch(request, client)
@@ -580,11 +600,11 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_create_uses_requested_lifetime(self):
         with patch.dict('os.environ', self.mapping):
-            await self.bridge.dispatch({'operation':'create','image':self.image,
+            await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':self.image,
                                         'session':'session','ttl_seconds':43200})
         self.assertEqual(self.modal.Sandbox.create.aio.call_args.kwargs['timeout'], 43200)
         with self.assertRaises(self.bridge.ConfigurationError):
-            await self.bridge.dispatch({'operation':'create','image':self.image,
+            await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':self.image,
                                         'session':'session','ttl_seconds':86401})
 
     async def test_missing_malformed_or_unpinned_image_fails_before_allocation(self):
@@ -595,7 +615,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(configuration=configuration, image=image):
                 with patch.dict('os.environ', {'MAGICMTN_MODAL_PREPARED_IMAGES': configuration}):
                     with self.assertRaises(self.bridge.ConfigurationError):
-                        await self.bridge.dispatch({'operation':'create','image':image,'session':'session'})
+                        await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':image,'session':'session'})
         self.modal.App.lookup.aio.assert_not_awaited()
         self.modal.Sandbox.create.aio.assert_not_awaited()
 
@@ -603,7 +623,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.sandbox.exec.aio.return_value = process(1)
         with patch.dict('os.environ', self.mapping):
             with self.assertRaisesRegex(RuntimeError, 'readiness'):
-                await self.bridge.dispatch({'operation':'create','image':self.image,'session':'session'})
+                await self.bridge.dispatch({'operation':'create','egress':'unrestricted','image':self.image,'session':'session'})
         self.sandbox.terminate.aio.assert_awaited_once()
 
     async def test_legacy_cleanup_does_not_require_image_configuration(self):

@@ -94,22 +94,27 @@ async fn main() -> Result<()> {
                             .await
                             .map(Value::PreparedImage),
                         Operation::ComputerCreate {
+                            egress,
                             template,
                             ttl_seconds,
                             allocation,
                         } => provider
-                            .create_computer(&template, ttl_seconds, &allocation)
+                            .create_computer(&template, ttl_seconds, &allocation, &egress)
                             .await
                             .map(Value::Sandbox),
                         Operation::SandboxCreate {
+                            egress,
                             template,
                             ttl_seconds,
                         } => {
                             let sandbox = if let Some(seconds) = ttl_seconds {
                                 ensure!(seconds > 0, "sandbox TTL must be positive");
-                                provider.create_with_ttl(&template, seconds).await?
+                                provider
+                                    .create_with_ttl(&template, seconds, &egress)
+                                    .await?
                             } else {
-                                SandboxBackend::create(provider.as_ref(), &template).await?
+                                SandboxBackend::create(provider.as_ref(), &template, &egress)
+                                    .await?
                             };
                             Ok(Value::Sandbox(sandbox))
                         }
