@@ -97,7 +97,15 @@ esac
     };
     let mut discovery = command.spawn().unwrap();
     let manifest = exchange(&mut discovery, startup(Value::Null, false));
-    assert!(manifest["outcome"]["ok"]["value"]["capabilities"]["setup"].is_object());
+    let capabilities = &manifest["outcome"]["ok"]["value"]["capabilities"];
+    assert!(capabilities["setup"].is_object());
+    assert_eq!(capabilities["egress"], true);
+    assert!(
+        capabilities["sandbox_operations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("create"))
+    );
     assert_eq!(
         manifest["outcome"]["ok"]["value"]["capabilities"]["inference_tasks"],
         json!(["chat"])

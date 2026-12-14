@@ -10,7 +10,8 @@ use std::sync::Arc;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let mut capabilities =
-        Capabilities::sandbox(vec![PrepareImage, Create, Terminate, Exec, ExecBounded]);
+        Capabilities::sandbox(vec![PrepareImage, Create, Terminate, Exec, ExecBounded])
+            .with_egress();
     capabilities.computer_offerings = magicmtn_provider_modal::computer_offerings();
     capabilities.inference_tasks = vec!["chat".into()];
     capabilities.inference_deployment_operations = vec![
