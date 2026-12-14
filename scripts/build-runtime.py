@@ -54,7 +54,7 @@ def build(platform, output):
                 'environment': {'MAGICMTN_MODAL_PYTHON': 'python/bin/python3.13',
                                 'SSL_CERT_FILE': 'python/lib/python3.13/site-packages/certifi/cacert.pem'},
                 'check': {'executable': 'python/bin/python3.13',
-                          'args': ['-I', '-c', 'import modal, ssl; assert modal.__version__ == "1.6.1"; assert ssl.create_default_context().get_ca_certs()']}}
+                          'args': ['-I', '-c', 'import modal, ssl; assert modal.__version__ == "1.7.0"; assert ssl.create_default_context().get_ca_certs()']}}
         (output / 'runtime.json').write_text(json.dumps(spec, indent=2) + '\n')
         return archive
 

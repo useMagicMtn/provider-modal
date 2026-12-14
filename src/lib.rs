@@ -271,22 +271,19 @@ impl SandboxBackend for ModalProvider {
             Ok(prepared)
         })
     }
-    fn create<'a>(&'a self, template: &'a str) -> BoxFuture<'a, ProviderSandbox> {
-        Box::pin(async move {
-            let (image, session) = image_spec(template)?;
-            Ok(serde_json::from_value(
-                self.call(
-                    json!({"operation":"create","image":image,"session":session.to_string()}),
-                )
-                .await?,
-            )?)
-        })
+    fn create<'a>(
+        &'a self,
+        template: &'a str,
+        egress: &'a magicmtn_sdk::computer::EgressPolicy,
+    ) -> BoxFuture<'a, ProviderSandbox> {
+        self.create_with_ttl(template, 3600, egress)
     }
     fn create_computer<'a>(
         &'a self,
         template: &'a str,
         ttl_seconds: u32,
         allocation: &'a magicmtn_sdk::computer::ComputerAllocation,
+        egress: &'a magicmtn_sdk::computer::EgressPolicy,
     ) -> BoxFuture<'a, ProviderSandbox> {
         Box::pin(async move {
             let shape = computer_offerings()
@@ -294,7 +291,7 @@ impl SandboxBackend for ModalProvider {
                 .find(|s| s.supports(allocation))
                 .context("unsupported Modal computer allocation")?;
             let (image, session) = image_spec(template)?;
-            let request = json!({"operation":"create","image":image,"session":session.to_string(),"ttl_seconds":ttl_seconds,"cpu_cores": f64::from(shape.vcpu)/2.0,"ram_mib":shape.ram_mib});
+            let request = json!({"operation":"create","egress":egress,"image":image,"session":session.to_string(),"ttl_seconds":ttl_seconds,"cpu_cores": f64::from(shape.vcpu)/2.0,"ram_mib":shape.ram_mib});
             Ok(serde_json::from_value(self.call(request).await?)?)
         })
     }
@@ -302,6 +299,7 @@ impl SandboxBackend for ModalProvider {
         &'a self,
         template: &'a str,
         ttl_seconds: u32,
+        egress: &'a magicmtn_sdk::computer::EgressPolicy,
     ) -> BoxFuture<'a, ProviderSandbox> {
         Box::pin(async move {
             ensure!(
@@ -309,7 +307,7 @@ impl SandboxBackend for ModalProvider {
                 "invalid Modal sandbox TTL"
             );
             let (image, session) = image_spec(template)?;
-            Ok(serde_json::from_value(self.call(json!({"operation":"create","image":image,"session":session.to_string(),"ttl_seconds":ttl_seconds})).await?)?)
+            Ok(serde_json::from_value(self.call(json!({"operation":"create","egress":egress,"image":image,"session":session.to_string(),"ttl_seconds":ttl_seconds})).await?)?)
         })
     }
     fn terminate<'a>(&'a self, sandbox: &'a ProviderSandbox) -> BoxFuture<'a, ()> {

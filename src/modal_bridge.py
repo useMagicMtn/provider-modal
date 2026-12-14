@@ -575,6 +575,19 @@ async def dispatch(request, client=None):
             raise ConfigurationError('Modal credentials are required for account verification')
         return (await lookup_app(client)).app_id
     if request['operation'] == 'create':
+        egress = request['egress']
+        network = {'block_network': False}
+        if egress != 'unrestricted':
+            if not isinstance(egress, dict) or set(egress) != {'restricted'} or not isinstance(egress['restricted'], list):
+                raise ConfigurationError('Invalid computer egress policy')
+            destinations = egress['restricted']
+            if any(d['port'] != 443 for d in destinations):
+                raise ConfigurationError('Modal requires TLS destinations on port 443')
+            routes = []
+            if destinations:
+                routes.append(modal.OutboundRoute.tls(domains=[d['host'] for d in destinations]))
+            routes.append(modal.OutboundRoute.any().block())
+            network = {'outbound_policy': modal.OutboundPolicy(routes=routes)}
         cores = request.get('cpu_cores', 1.0)
         memory = request.get('ram_mib', 512)
         ttl_seconds = request.get('ttl_seconds', 3600)
@@ -588,7 +601,7 @@ async def dispatch(request, client=None):
             tags={'magicmtn': 'modal', 'magicmtn_image': request['image'], 'magicmtn_session': request['session'],
                   'magicmtn_runtime': 'vm', 'magicmtn_user': 'sandbox', 'magicmtn_prepared_image': image_id},
             cpu=(cores, cores), memory=(memory, memory), timeout=ttl_seconds,
-            block_network=False, runtime='vm', workdir='/workspace',
+            runtime='vm', workdir='/workspace', **network,
         )
         try:
             probe = await sandbox.exec.aio(*sandbox_command(['python3', '-c',

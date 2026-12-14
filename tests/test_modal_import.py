@@ -9,7 +9,7 @@ from modal.exception import ExecTimeoutError
 
 class ModalImportTest(unittest.TestCase):
     def test_sdk_matches_the_bridge_contract(self):
-        self.assertEqual(importlib.metadata.version("modal"), "1.6.1")
+        self.assertEqual(importlib.metadata.version("modal"), "1.7.0")
         self.assertTrue(callable(modal.Client.from_credentials.aio))
         self.assertTrue(callable(modal.App.lookup.aio))
         self.assertTrue(callable(modal.Image.from_id))
