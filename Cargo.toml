@@ -1,6 +1,6 @@
 [package]
 name = "magicmtn-provider-modal"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -9,7 +9,6 @@ repository = "https://github.com/useMagicMtn/provider-modal"
 readme = "README.md"
 keywords = ["magicmtn", "modal", "sandbox", "inference"]
 include = [
-    "/.cargo/config.toml.example",
     "/.github/assets/*.svg",
     "/src/*.rs",
     "/src/modal_bridge.py",
@@ -20,6 +19,7 @@ include = [
     "/CONTRIBUTING.md",
     "/LICENSE",
     "/README.md",
+    "/CHANGELOG.md",
     "/USAGE.md",
     "/requirements.lock",
     "/requirements.txt",

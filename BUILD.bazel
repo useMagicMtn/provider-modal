@@ -1,4 +1,3 @@
-load("@magicmtn//bazel/rust:deps.bzl", "crate_deps")
 load("@modal_pip//:requirements.bzl", "requirement")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_rust//cargo:defs.bzl", "cargo_toml_env_vars")
@@ -38,14 +37,14 @@ rust_library(
     crate_name = "magicmtn_provider_modal",
     edition = "2024",
     rustc_env_files = [":cargo_env"],
-    deps = crate_deps([
-        "magicmtn-sdk",
-        "anyhow",
-        "serde_json",
-        "tokio",
-        "uuid",
-        "zeroize",
-    ]),
+    deps = [
+        "@crates//:magicmtn-sdk",
+        "@crates//:anyhow",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+        "@crates//:uuid",
+        "@crates//:zeroize",
+    ],
 )
 
 rust_binary(
@@ -56,12 +55,11 @@ rust_binary(
     rustc_env_files = [":cargo_env"],
     deps = [
         ":modal",
-    ] + crate_deps([
-        "anyhow",
-        "magicmtn-provider-framework",
-        "magicmtn-sdk",
-        "tokio",
-    ]),
+        "@crates//:anyhow",
+        "@crates//:magicmtn-provider-framework",
+        "@crates//:magicmtn-sdk",
+        "@crates//:tokio",
+    ],
 )
 
 rust_test(
@@ -89,5 +87,5 @@ rust_test(
     env = {"MAGICMTN_TEST_PROVIDER": "$(rootpath :provider)"},
     crate_features = ["plugin"],
     edition = "2024",
-    deps = crate_deps(["serde_json"]),
+    deps = ["@crates//:serde_json"],
 )

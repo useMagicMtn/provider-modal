@@ -1,6 +1,6 @@
 # Use the Modal provider
 
-Use a Modal workspace and environment where your token can manage apps, endpoints, Proxy Tokens, prepared images, and sandboxes. Build and install the provider following the [README](README.md). Use a MagicMtn host with support for provider credential protocol v4.
+Use a Modal workspace and environment where your token can manage apps, endpoints, Proxy Tokens, prepared images, and sandboxes. Use a MagicMtn host with support for provider credential protocol v4.
 
 ## Install the provider
 
@@ -53,17 +53,6 @@ The image must be readable from its registry and include Python, Pi, `/bin/sh`, 
 
 The encrypted credential store retains the token locally. Image preparation uses the verified app connection and records the provider artifact separately for each connection, provider release, platform, and digest. Existing sandboxes retain their frozen image and mapping across provider upgrades.
 
-## Install dependencies for source SDK use
-
-For a host that uses the Rust library directly, install the pinned dependencies in an interpreter dedicated to that host:
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-```
-
-Pass its absolute interpreter path through `ModalProvider::new` or `MAGICMTN_MODAL_PYTHON`. Attach credentials, invoke the `ProviderSetup` contract to configure the app, and persist the returned settings before accepting workload requests.
-
 ## SDK host integration
 
 For executable hosting, use the installed package's runtime environment and deliver the Modal token through the credential exchange selected by the installed package. Invoke provider setup explicitly, persist its returned app name and ID, and pass those settings to subsequent provider processes. Account verification checks the saved app and returns its object ID without creating an app.
@@ -80,8 +69,6 @@ For executable hosting, use the installed package's runtime environment and deli
 | `MAGICMTN_MODAL_INFERENCE_SECRET_FILE` | Absolute path to the private JSON Proxy Token file.                           |
 | `MAGICMTN_MODAL_STATE_DIRECTORY`       | Private persistent directory for generated credentials and resource receipts. |
 | `MAGICMTN_MODAL_ENVIRONMENT`           | Saved Modal environment for app and endpoint lookups.                         |
-
-For Rust library embedding, use the crate with `default-features = false`. Construct `ModalProvider::new("/absolute/path/to/.venv/bin/python")` with the interpreter path and call `with_credential` with your token pair as `magicmtn_sdk::plugin::CredentialValues`. Set the app and image mapping in the host process before starting it. To create a sandbox, pass `image:<digest-pinned OCI reference>|<session UUID>` to `SandboxBackend::create_with_ttl` and keep the returned `ProviderSandbox` for subsequent commands and termination.
 
 ## Chat inference
 
@@ -101,58 +88,7 @@ Inference uses non-streaming requests with a 290-second HTTP timeout and a 2 MiB
 
 ## Manage inference deployments from an SDK host
 
-Construct a provider with workspace credentials and a private persistent directory, configure account access, and create a deployment for the selected model through `InferenceDeploymentBackend`. Preserve the returned connection settings and pass them to subsequent executable processes. A Rust host can address the returned `inference_model` directly:
-
-```rust
-use magicmtn_provider_modal::ModalProvider;
-use magicmtn_sdk::{
-    InferenceBackend, InferenceDeploymentBackend, InferenceDeploymentSpec,
-    InferenceRequest, InferenceResponse, ModelConfiguration, InferenceDeploymentState,
-};
-use magicmtn_sdk::plugin::CredentialValues;
-use magicmtn_sdk::provider_setup::ProviderSetup;
-use serde_json::json;
-
-async fn chat() -> anyhow::Result<InferenceResponse> {
-    let provider = ModalProvider::new("/absolute/path/to/.venv/bin/python")
-        .with_state_directory("/absolute/path/to/private/modal-state")
-        .with_credential(CredentialValues([
-            ("MODAL_TOKEN_ID".into(), std::env::var("MODAL_TOKEN_ID")?),
-            ("MODAL_TOKEN_SECRET".into(), std::env::var("MODAL_TOKEN_SECRET")?),
-        ].into()));
-    let connection = provider.configure(&std::collections::BTreeMap::new()).await?;
-    // Persist the account connection settings for subsequent provider processes.
-    let deployment = InferenceDeploymentBackend::create(&provider, &InferenceDeploymentSpec {
-        name: "example-chat".into(),
-        model: "moonshotai/Kimi-K3".into(),
-        configuration: json!({}),
-    }).await?;
-    // Persist this resource reference for inspection and deletion.
-    let resource = deployment.resource;
-    tokio::time::timeout(std::time::Duration::from_secs(300), async {
-        loop {
-            let status = InferenceDeploymentBackend::status(&provider, &resource).await?;
-            match status.state {
-                InferenceDeploymentState::Ready => return Ok::<_, anyhow::Error>(()),
-                InferenceDeploymentState::Failed | InferenceDeploymentState::Deleted => {
-                    anyhow::bail!("Modal endpoint failed or was deleted");
-                }
-                _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
-            }
-        }
-    }).await??;
-    provider.infer(&InferenceRequest {
-        model: ModelConfiguration {
-            model: deployment.inference_model,
-            provider: Some("modal".into()),
-            version: None,
-            parameters: json!({"max_tokens": 512}),
-        },
-        task: "chat".into(),
-        input: json!({"messages": [{"role": "user", "content": "Hello!"}]}),
-    }).await
-}
-```
+Construct a provider with workspace credentials and a private persistent directory, configure account access, and create a deployment for the selected model through `InferenceDeploymentBackend`. Preserve the returned connection settings and pass them to subsequent executable processes. See the [Rust integration example](CONTRIBUTING.md#rust-host-integration).
 
 Create, inspect, and delete resources with `InferenceDeploymentBackend::create`, `status`, and `delete`. Resource names reconcile repeated creates against the same immutable specification. The configuration accepts `serving_mode` (`shared` by default, or `dedicated`) and `routing_region` (`us-west` by default, `us-east`, or `eu-west`). Dedicated endpoints provision serving compute and bill for their resources. The provider chooses the serving recipe and automatic compute placement.
 

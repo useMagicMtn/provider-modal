@@ -11,11 +11,13 @@ bazel build //:provider //:bridge
 bazel test //...
 ```
 
-Bazel fetches the public MagicMtn core at the revision in [MODULE.bazel](MODULE.bazel) and installs Python 3.13 and the hashed dependencies in `requirements.lock`. The workflow runs on x86-64 Linux, ARM64 Linux, and Apple silicon. To test a sibling MagicMtn checkout, use `bazel test --override_module=magicmtn=../magicmtn //...`.
+Bazel and Cargo use the published [MagicMtn SDK](https://crates.io/crates/magicmtn-sdk) and [provider framework](https://crates.io/crates/magicmtn-provider-framework). Bazel installs Python 3.13 and the hashed dependencies in `requirements.lock`. After changing Rust dependencies, update `Cargo.lock`, run `CARGO_BAZEL_REPIN=1 bazel build //:provider`, and commit both `Cargo.lock` and `Cargo.Bazel.lock`.
 
-For Cargo, check out [provider-sdk](https://github.com/useMagicMtn/provider-sdk) at the revision in [SDK_REVISION](SDK_REVISION) beside this repository. Copy [.cargo/config.toml.example](.cargo/config.toml.example) to `.cargo/config.toml` and adjust the paths if needed. Install the Modal SDK in a virtual environment as described in the [usage guide](USAGE.md#install-dependencies-for-source-sdk-use).
+For local Cargo and Python checks, use Rust with edition 2024 support and Python 3.13.
 
 ```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install --require-hashes -r requirements.lock
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
@@ -27,15 +29,68 @@ Bridge unit tests use fake Modal objects and mocked inference HTTP transport. Ru
 
 ## Build and install from source
 
-Install Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Keep this checkout beside the `provider-sdk` checkout and use the [pinned SDK revision](SDK_REVISION). Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
+Install Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
 
 ```sh
-test -f .cargo/config.toml || cp .cargo/config.toml.example .cargo/config.toml
 ./package.sh
 magic provider install --file PATH_TO_PACKAGE
 ```
 
 Replace `PATH_TO_PACKAGE` with the path printed by `package.sh`. Start the local server, then configure the token with `magic provider configure modal --secret-file ./modal-credentials.json`. Follow the [setup guide](USAGE.md#prepare-images-with-magicmtn) for image preparation.
+
+## Rust host integration
+
+For Rust library embedding, use the crate with `default-features = false`. Construct `ModalProvider::new("/absolute/path/to/.venv/bin/python")` with the interpreter path and call `with_credential` with your token pair as `magicmtn_sdk::plugin::CredentialValues`. Set the app and image mapping in the host process before starting it. To create a sandbox, pass `image:<digest-pinned OCI reference>|<session UUID>` with the lifetime in seconds and an explicit egress policy to `SandboxBackend::create_with_ttl` and keep the returned `ProviderSandbox` for subsequent commands and termination.
+
+The following example uses credentials supplied by the host broker. It creates a managed endpoint and sends a chat request. Save the connection settings and deployment reference in your host so you can manage and delete the endpoint.
+
+```rust
+use magicmtn_provider_modal::ModalProvider;
+use magicmtn_sdk::{
+    InferenceBackend, InferenceDeploymentBackend, InferenceDeploymentSpec,
+    InferenceRequest, InferenceResponse, inference::ModelConfiguration, InferenceDeploymentState,
+};
+use magicmtn_sdk::plugin::CredentialValues;
+use magicmtn_sdk::provider_setup::ProviderSetup;
+use serde_json::json;
+
+pub async fn chat(credentials: CredentialValues) -> anyhow::Result<InferenceResponse> {
+    let provider = ModalProvider::new("/absolute/path/to/.venv/bin/python")
+        .with_state_directory("/absolute/path/to/private/modal-state")
+        .with_credential(credentials);
+    let _connection = provider.configure(&std::collections::BTreeMap::new()).await?;
+    // Persist the account connection settings for subsequent provider processes.
+    let deployment = InferenceDeploymentBackend::create(&provider, &InferenceDeploymentSpec {
+        name: "example-chat".into(),
+        model: "moonshotai/Kimi-K3".into(),
+        configuration: json!({}),
+    }).await?;
+    // Persist this resource reference for inspection and deletion.
+    let resource = deployment.resource;
+    tokio::time::timeout(std::time::Duration::from_secs(300), async {
+        loop {
+            let status = InferenceDeploymentBackend::status(&provider, &resource).await?;
+            match status.state {
+                InferenceDeploymentState::Ready => return Ok::<_, anyhow::Error>(()),
+                InferenceDeploymentState::Failed | InferenceDeploymentState::Deleted => {
+                    anyhow::bail!("Modal endpoint failed or was deleted");
+                }
+                _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+            }
+        }
+    }).await??;
+    provider.infer(&InferenceRequest {
+        model: ModelConfiguration {
+            model: deployment.inference_model,
+            provider: Some("modal".into()),
+            version: None,
+            parameters: json!({"max_tokens": 512}),
+        },
+        task: "chat".into(),
+        input: json!({"messages": [{"role": "user", "content": "Hello!"}]}),
+    }).await
+}
+```
 
 ## Update Python dependencies
 
