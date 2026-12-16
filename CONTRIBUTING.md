@@ -13,7 +13,7 @@ bazel test //...
 
 Bazel fetches the public MagicMtn core at the revision in [MODULE.bazel](MODULE.bazel) and installs Python 3.13 and the hashed dependencies in `requirements.lock`. The workflow runs on x86-64 Linux, ARM64 Linux, and Apple silicon. To test a sibling MagicMtn checkout, use `bazel test --override_module=magicmtn=../magicmtn //...`.
 
-For Cargo, copy [.cargo/config.toml.example](.cargo/config.toml.example) to `.cargo/config.toml` and adjust the paths if needed. Install the Modal SDK in a virtual environment as described in the [usage guide](USAGE.md#install-dependencies-for-source-sdk-use).
+For Cargo, check out [provider-sdk](https://github.com/useMagicMtn/provider-sdk) at the revision in [SDK_REVISION](SDK_REVISION) beside this repository. Copy [.cargo/config.toml.example](.cargo/config.toml.example) to `.cargo/config.toml` and adjust the paths if needed. Install the Modal SDK in a virtual environment as described in the [usage guide](USAGE.md#install-dependencies-for-source-sdk-use).
 
 ```sh
 cargo fmt --check
@@ -27,7 +27,7 @@ Bridge unit tests use fake Modal objects and mocked inference HTTP transport. Ru
 
 ## Build and install from source
 
-Install MagicMtn following its [contributor guide](https://github.com/useMagicMtn/magicmtn/blob/main/CONTRIBUTING.md), Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Keep this checkout beside the `magicmtn` checkout and use the [pinned SDK revision](MODULE.bazel). Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
+Install Rust with edition 2024 support, Python 3, and `uv==0.13.10`. Keep this checkout beside the `provider-sdk` checkout and use the [pinned SDK revision](SDK_REVISION). Packaging builds the private Python runtime and installs the hash-locked dependencies into it.
 
 ```sh
 test -f .cargo/config.toml || cp .cargo/config.toml.example .cargo/config.toml

@@ -50,12 +50,12 @@ jobs:
           persist-credentials: false
       - name: Read SDK revision
         id: sdk
-        run: echo "revision=$(sed -n 's/.*commit = "\([^"]*\)".*/\1/p' MODULE.bazel)" >> "$GITHUB_OUTPUT"
+        run: echo "revision=$(cat SDK_REVISION)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: useMagicMtn/magicmtn
+          repository: useMagicMtn/provider-sdk
           ref: ${{ steps.sdk.outputs.revision }}
-          path: magicmtn
+          path: provider-sdk
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:

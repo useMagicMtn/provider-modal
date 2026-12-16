@@ -38,7 +38,8 @@ rust_library(
     crate_name = "magicmtn_provider_modal",
     edition = "2024",
     rustc_env_files = [":cargo_env"],
-    deps = ["@magicmtn//sdk/rust/magicmtn-sdk:sdk"] + crate_deps([
+    deps = crate_deps([
+        "magicmtn-sdk",
         "anyhow",
         "serde_json",
         "tokio",
@@ -55,10 +56,10 @@ rust_binary(
     rustc_env_files = [":cargo_env"],
     deps = [
         ":modal",
-        "@magicmtn//sdk/rust/magicmtn-provider-framework:provider_framework",
-        "@magicmtn//sdk/rust/magicmtn-sdk:sdk",
     ] + crate_deps([
         "anyhow",
+        "magicmtn-provider-framework",
+        "magicmtn-sdk",
         "tokio",
     ]),
 )
