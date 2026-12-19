@@ -477,7 +477,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('image_identity', result['metadata'])
         options = self.modal.Sandbox.create.aio.call_args.kwargs
         self.assertEqual(options['runtime'], 'vm')
-        self.assertEqual(options['workdir'], '/workspace')
+        self.assertEqual(options['workdir'], '/computer')
         self.assertEqual(options['image'], 'prepared-image')
         self.modal.Image.from_id.assert_called_once_with('im-verified', client=None)
         self.assertEqual(self.modal.Sandbox.create.aio.call_args.args[:3], ('/bin/su', '-s', '/bin/sh'))
@@ -495,7 +495,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['stderr'], 'oops')
         self.assertEqual(result['exit_code'], 7)
         self.assertTrue(result['truncated'])
-        self.sandbox.exec.aio.assert_called_with('/bin/su','-s','/bin/sh','-c',"exec echo 'literal; $value'",'sandbox',timeout=1,text=False,workdir='/workspace')
+        self.sandbox.exec.aio.assert_called_with('/bin/su','-s','/bin/sh','-c',"exec echo 'literal; $value'",'sandbox',timeout=1,text=False,workdir='/computer')
         self.sandbox.exec.aio.return_value = process(0, [b'\xff\xff'])
         result = await self.bridge.dispatch(self.request)
         self.assertLessEqual(len(result['stdout'].encode()), 4)
