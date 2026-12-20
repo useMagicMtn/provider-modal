@@ -177,7 +177,7 @@ async def execute(sandbox, request):
     limit = request['max_output_bytes']
     process = await sandbox.exec.aio(
         *sandbox_command([request['command'], *request['args']]),
-        timeout=math.ceil(request['timeout_ms'] / 1000), text=False, workdir='/workspace',
+        timeout=math.ceil(request['timeout_ms'] / 1000), text=False, workdir='/computer',
     )
     # Drain both streams concurrently, retaining only the requested number of bytes.
     out = asyncio.create_task(capture(process.stdout, limit))
@@ -554,16 +554,16 @@ async def dispatch(request, client=None):
         await image.build.aio(app=app)
         sandbox = await modal.Sandbox.create.aio(
             *sandbox_command(['/bin/sh', '-c', 'while true; do sleep 3600; done']),
-            app=app, image=image, client=client, runtime='vm', workdir='/workspace',
+            app=app, image=image, client=client, runtime='vm', workdir='/computer',
             timeout=120, cpu=(1.0, 1.0), memory=(512, 512),
             tags={'magicmtn': 'modal-image-preparation', 'magicmtn_image': reference},
         )
         try:
             probe = await sandbox.exec.aio(*sandbox_command(['python3', '-c',
-                "import os,shutil,subprocess;assert os.getuid()==10001 and os.getgid()==10001;assert os.access('/workspace',os.W_OK);assert os.access('/usr/local/bin/magicmtn-sandbox-agent',os.X_OK);assert shutil.which('pi');subprocess.run(['pi','--version'],check=True,stdout=subprocess.DEVNULL)"]),
-                timeout=30, workdir='/workspace')
+                "import os,shutil,subprocess;assert os.getuid()==10001 and os.getgid()==10001;assert os.access('/computer',os.W_OK);assert os.access('/usr/local/bin/magicmtn-sandbox-agent',os.X_OK);assert shutil.which('pi');subprocess.run(['pi','--version'],check=True,stdout=subprocess.DEVNULL)"]),
+                timeout=30, workdir='/computer')
             if await probe.wait.aio() != 0:
-                raise ConfigurationError('Image must include the MagicMtn sandbox runtime, Pi, and a writable /workspace for sandbox user 10001')
+                raise ConfigurationError('Image must include the MagicMtn sandbox runtime, Pi, and a writable /computer for sandbox user 10001')
         finally:
             await sandbox.terminate.aio()
         repository, digest = reference.rsplit('@', 1)
@@ -601,11 +601,11 @@ async def dispatch(request, client=None):
             tags={'magicmtn': 'modal', 'magicmtn_image': request['image'], 'magicmtn_session': request['session'],
                   'magicmtn_runtime': 'vm', 'magicmtn_user': 'sandbox', 'magicmtn_prepared_image': image_id},
             cpu=(cores, cores), memory=(memory, memory), timeout=ttl_seconds,
-            runtime='vm', workdir='/workspace', **network,
+            runtime='vm', workdir='/computer', **network,
         )
         try:
             probe = await sandbox.exec.aio(*sandbox_command(['python3', '-c',
-                "import os;assert os.getuid()==10001 and os.getgid()==10001;assert os.access('/workspace',os.W_OK);assert os.access('/usr/local/bin/magicmtn-sandbox-agent',os.X_OK)"]), timeout=5, workdir='/workspace')
+                "import os;assert os.getuid()==10001 and os.getgid()==10001;assert os.access('/computer',os.W_OK);assert os.access('/usr/local/bin/magicmtn-sandbox-agent',os.X_OK)"]), timeout=5, workdir='/computer')
             if await probe.wait.aio() != 0:
                 raise RuntimeError('sandbox readiness check failed')
         except BaseException:
